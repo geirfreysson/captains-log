@@ -764,7 +764,8 @@ input:disabled {
 }
 
 .todo-row:hover .todo-hover-meta,
-.todo-row:focus-within .todo-hover-meta {
+.todo-row:focus-within .todo-hover-meta,
+.todo-row-selected .todo-hover-meta {
   opacity: 1;
   transform: translateX(0);
 }

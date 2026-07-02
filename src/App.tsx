@@ -198,6 +198,7 @@ function TodoView() {
   const fromPopstateRef = useRef(false);
   const addInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const todoRowRefs = useRef(new Map<string, HTMLLIElement>());
 
   const openTodos = useMemo(
     () =>
@@ -332,6 +333,18 @@ function TodoView() {
   useEffect(() => {
     setSelectedIndex(-1);
   }, [searchQuery]);
+
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+
+    const todo = visibleTodos[selectedIndex];
+    const row = todo ? todoRowRefs.current.get(todo.id) : null;
+
+    row?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  }, [selectedIndex, visibleTodos]);
 
   useEffect(() => {
     if (editingId) return;
@@ -649,6 +662,13 @@ function TodoView() {
       <li
         className={`todo-row ${todo.completed ? "todo-row-done" : ""} ${ageClassName} ${isSelected ? "todo-row-selected" : ""} ${isCompleting ? "todo-row-completing" : ""}`}
         key={todo.id}
+        ref={(element) => {
+          if (element) {
+            todoRowRefs.current.set(todo.id, element);
+          } else {
+            todoRowRefs.current.delete(todo.id);
+          }
+        }}
       >
         <input
           checked={todo.completed || isCompleting}
