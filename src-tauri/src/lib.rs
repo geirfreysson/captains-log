@@ -32,6 +32,10 @@ struct Todo {
     completed_at: Option<String>,
     #[serde(default)]
     has_note: bool,
+    #[serde(default)]
+    comments: Vec<TodoComment>,
+    #[serde(default)]
+    events: Vec<TodoEvent>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,6 +46,30 @@ struct RenameTodoArgs {
     description: String,
     #[serde(default)]
     due_date: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddTodoCommentArgs {
+    id: String,
+    body: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TodoComment {
+    id: String,
+    body: String,
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TodoEvent {
+    id: String,
+    kind: String,
+    message: String,
+    created_at: String,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -182,6 +210,32 @@ fn save_settings_store(app: &AppHandle, settings: &AppSettings) -> Result<(), St
 
 fn now_timestamp() -> String {
     chrono::Utc::now().to_rfc3339()
+}
+
+fn snoozed_due_date(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        return Some((date + chrono::Duration::days(7)).format("%Y-%m-%d").to_string());
+    }
+
+    chrono::DateTime::parse_from_rfc3339(trimmed)
+        .ok()
+        .map(|date| (date + chrono::Duration::days(7)).to_rfc3339())
+}
+
+fn format_due_date_for_log(value: &str) -> String {
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d") {
+        return date.format("%B %-d, %Y").to_string();
+    }
+
+    chrono::DateTime::parse_from_rfc3339(value)
+        .map(|date| date.format("%B %-d, %Y").to_string())
+        .unwrap_or_else(|_| value.to_string())
 }
 
 fn position_popup(
@@ -371,6 +425,8 @@ fn create_todo(app: AppHandle, label: String) -> Result<Vec<Todo>, String> {
             snoozed_at: None,
             completed_at: None,
             has_note: false,
+            comments: Vec::new(),
+            events: Vec::new(),
         },
     );
     save_store(&app, &store)?;
@@ -425,6 +481,31 @@ fn rename_todo(app: AppHandle, args: RenameTodoArgs) -> Result<Vec<Todo>, String
 }
 
 #[tauri::command]
+fn add_todo_comment(app: AppHandle, args: AddTodoCommentArgs) -> Result<Vec<Todo>, String> {
+    let body = args.body.trim().to_string();
+
+    if body.is_empty() {
+        return Err("Comment cannot be empty.".into());
+    }
+
+    let mut store = load_store(&app)?;
+    let todo = store
+        .todos
+        .iter_mut()
+        .find(|todo| todo.id == args.id)
+        .ok_or_else(|| "Todo not found.".to_string())?;
+
+    todo.comments.push(TodoComment {
+        id: Uuid::new_v4().to_string(),
+        body,
+        created_at: now_timestamp(),
+    });
+    save_store(&app, &store)?;
+
+    Ok(store.todos)
+}
+
+#[tauri::command]
 fn snooze_todo(app: AppHandle, id: String) -> Result<Vec<Todo>, String> {
     let mut store = load_store(&app)?;
     let todo = store
@@ -437,7 +518,28 @@ fn snooze_todo(app: AppHandle, id: String) -> Result<Vec<Todo>, String> {
         return Err("Completed todos cannot be snoozed.".into());
     }
 
-    todo.snoozed_at = Some(now_timestamp());
+    let now = now_timestamp();
+    let previous_due_at = todo.due_at.clone();
+    let next_due_at = todo
+        .due_at
+        .as_deref()
+        .and_then(snoozed_due_date)
+        .or_else(|| todo.due_at.clone());
+
+    todo.snoozed_at = Some(now.clone());
+    todo.due_at = next_due_at.clone();
+    todo.events.push(TodoEvent {
+        id: Uuid::new_v4().to_string(),
+        kind: "snooze".into(),
+        message: match (&previous_due_at, &next_due_at) {
+            (Some(previous), Some(next)) if previous != next => format!(
+                "Snoozed - now due at {}",
+                format_due_date_for_log(next)
+            ),
+            _ => "Snoozed".into(),
+        },
+        created_at: now,
+    });
     save_store(&app, &store)?;
 
     Ok(store.todos)
@@ -520,6 +622,7 @@ pub fn run() {
             create_todo,
             set_todo_completed,
             rename_todo,
+            add_todo_comment,
             snooze_todo,
             delete_todo,
             create_note_from_todo

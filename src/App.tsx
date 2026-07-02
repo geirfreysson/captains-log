@@ -14,6 +14,21 @@ type Todo = {
   snoozedAt?: string | null;
   completedAt?: string | null;
   hasNote?: boolean;
+  comments?: TodoComment[];
+  events?: TodoEvent[];
+};
+
+type TodoComment = {
+  id: string;
+  body: string;
+  createdAt: string;
+};
+
+type TodoEvent = {
+  id: string;
+  kind: string;
+  message: string;
+  createdAt: string;
 };
 
 type FontSize = "small" | "medium" | "large";
@@ -174,6 +189,8 @@ function TodoView() {
   const [editingLabel, setEditingLabel] = useState("");
   const [editingDescription, setEditingDescription] = useState("");
   const [editingDueDate, setEditingDueDate] = useState("");
+  const [newComment, setNewComment] = useState("");
+  const [isAddingComment, setIsAddingComment] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [searchQuery, setSearchQuery] = useState("");
@@ -485,8 +502,13 @@ function TodoView() {
     setPendingId(id);
 
     try {
-      await invoke<Todo[]>("snooze_todo", { id });
-      await refreshData();
+      const nextTodos = await invoke<Todo[]>("snooze_todo", { id });
+      setTodos(nextTodos);
+
+      if (editingId === id) {
+        const snoozedTodo = nextTodos.find((todo) => todo.id === id);
+        setEditingDueDate(snoozedTodo?.dueAt ?? "");
+      }
     } catch (value) {
       showError(value);
     } finally {
@@ -517,6 +539,7 @@ function TodoView() {
     setEditingLabel(todo.label);
     setEditingDescription(todo.description ?? "");
     setEditingDueDate(todo.dueAt ?? "");
+    setNewComment("");
     window.history.pushState({ editing: true }, "");
   }
 
@@ -529,6 +552,8 @@ function TodoView() {
     setEditingLabel("");
     setEditingDescription("");
     setEditingDueDate("");
+    setNewComment("");
+    setIsAddingComment(false);
     setMenuOpen(false);
 
     if (wasEditing && !fromPopstate) {
@@ -580,6 +605,37 @@ function TodoView() {
     }
   }
 
+  async function addComment(
+    event: FormEvent<HTMLFormElement>,
+    todo: Todo,
+  ) {
+    event.preventDefault();
+
+    const body = newComment.trim();
+
+    if (!body || isAddingComment) {
+      return;
+    }
+
+    setError("");
+    setIsAddingComment(true);
+
+    try {
+      const nextTodos = await invoke<Todo[]>("add_todo_comment", {
+        args: {
+          id: todo.id,
+          body,
+        },
+      });
+      setTodos(nextTodos);
+      setNewComment("");
+    } catch (value) {
+      showError(value);
+    } finally {
+      setIsAddingComment(false);
+    }
+  }
+
   function renderTodo(todo: Todo, index: number) {
     const ageClassName =
       visibleList === "open"
@@ -587,6 +643,7 @@ function TodoView() {
         : "";
     const isSelected = index === selectedIndex;
     const isCompleting = completingId === todo.id;
+    const hoverText = getTodoHoverText(todo);
 
     return (
       <li
@@ -610,6 +667,7 @@ function TodoView() {
         >
           {todo.label}
         </button>
+        {hoverText ? <span className="todo-hover-meta">{hoverText}</span> : null}
       </li>
     );
   }
@@ -798,6 +856,51 @@ function TodoView() {
                     />
                   </label>
 
+                  <section className="editor-section" aria-label="Log">
+                    <form
+                      className="comment-form"
+                      onSubmit={(event) => addComment(event, editingTodo)}
+                    >
+                      <input
+                        aria-label={`New comment for ${editingTodo.label}`}
+                        className="editor-input comment-input"
+                        disabled={isAddingComment}
+                        onChange={(event) =>
+                          setNewComment(event.currentTarget.value)
+                        }
+                        placeholder="Add a comment"
+                        value={newComment}
+                      />
+                      <button
+                        className="editor-button editor-save"
+                        disabled={isAddingComment || !newComment.trim()}
+                        type="submit"
+                      >
+                        Add
+                      </button>
+                    </form>
+                    {getTodoLogItems(editingTodo).length > 0 ? (
+                      <>
+                        <div className="editor-section-header">
+                          <span className="editor-meta-label">Log</span>
+                        </div>
+                        <div className="log-list">
+                          {getTodoLogItems(editingTodo).map((item) => (
+                            <article
+                              className={`log-card log-card-${item.type}`}
+                              key={item.id}
+                            >
+                              <p>{item.message}</p>
+                              <time dateTime={item.createdAt}>
+                                {formatTimestamp(item.createdAt)}
+                              </time>
+                            </article>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
+                  </section>
+
                   <div className="editor-actions">
                     <button
                       className="editor-button editor-cancel"
@@ -851,6 +954,42 @@ function TodoView() {
       </section>
     </main>
   );
+}
+
+function getTodoHoverText(todo: Todo) {
+  if (todo.dueAt) {
+    return `Due ${formatDateOnly(todo.dueAt)}`;
+  }
+
+  const liveStartAt = Date.parse(getLiveStartAt(todo));
+
+  if (!Number.isFinite(liveStartAt)) {
+    return "";
+  }
+
+  const daysAgo = Math.max(
+    0,
+    Math.floor((Date.now() - liveStartAt) / (1000 * 60 * 60 * 24)),
+  );
+
+  return `${daysAgo} ${daysAgo === 1 ? "day" : "days"} ago`;
+}
+
+function getTodoLogItems(todo: Todo) {
+  return [
+    ...(todo.comments ?? []).map((comment) => ({
+      id: `comment-${comment.id}`,
+      type: "comment" as const,
+      message: comment.body,
+      createdAt: comment.createdAt,
+    })),
+    ...(todo.events ?? []).map((event) => ({
+      id: `event-${event.id}`,
+      type: "event" as const,
+      message: event.message,
+      createdAt: event.createdAt,
+    })),
+  ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
 function getAgeClassName(todo: Todo, thresholds: AgeColorDays) {
@@ -936,6 +1075,18 @@ function formatTimestamp(value: string) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+function formatDateOnly(value: string) {
+  const parsed = parseFlexibleTimestamp(value);
+
+  if (!Number.isFinite(parsed)) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+  }).format(new Date(parsed));
 }
 
 function parseFlexibleTimestamp(value: string) {
