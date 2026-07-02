@@ -384,6 +384,60 @@ input:disabled {
   padding: 6px 10px;
 }
 
+.editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-section-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.log-card {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(28, 28, 30, 0.08);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+}
+
+.log-card p {
+  margin: 0;
+}
+
+.log-card p {
+  color: #1c1c1e;
+  overflow-wrap: anywhere;
+}
+
+.log-card time {
+  color: #737980;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.comment-form {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.comment-input {
+  height: 38px;
+  padding: 0 10px;
+}
+
 .editor-actions {
   display: flex;
   gap: 8px;
@@ -423,7 +477,7 @@ input:disabled {
   animation: row-slide-in 180ms ease both;
   display: grid;
   gap: 10px;
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   min-height: var(--todo-row-height);
   padding: 8px 8px 8px 14px;
   position: relative;
@@ -687,6 +741,33 @@ input:disabled {
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
+}
+
+.todo-hover-meta {
+  background: rgba(28, 28, 30, 0.74);
+  border-radius: 999px;
+  color: white;
+  font-size: 0.74rem;
+  font-weight: 750;
+  line-height: 1;
+  max-width: 140px;
+  opacity: 0;
+  overflow: hidden;
+  padding: 6px 8px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  transform: translateX(4px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+  white-space: nowrap;
+}
+
+.todo-row:hover .todo-hover-meta,
+.todo-row:focus-within .todo-hover-meta,
+.todo-row-selected .todo-hover-meta {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .todo-row-done .todo-label-button {
