@@ -62,6 +62,10 @@ function App() {
     return <SettingsView />;
   }
 
+  if (view === "about") {
+    return <AboutView />;
+  }
+
   return <TodoView />;
 }
 
@@ -1144,6 +1148,36 @@ function formatWeekRange(start: Date, end: Date) {
     day: "numeric",
   });
   return `${fmt.format(start)} – ${fmt.format(end)}`;
+}
+
+function AboutView() {
+  const repoUrl = "https://github.com/geirfreysson/captains-log";
+
+  async function openRepo(e: React.MouseEvent) {
+    e.preventDefault();
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(repoUrl);
+  }
+
+  return (
+    <main className="settings-shell">
+      <section className="settings-panel" aria-label="About">
+        <header className="settings-header">
+          <h1>Captain's Log</h1>
+        </header>
+        <p style={{ lineHeight: 1.6, margin: 0 }}>
+          A menu bar todo list for macOS. Click the tray icon to quickly add,
+          complete, snooze, and manage tasks. All data is stored locally on your
+          machine. Other apps can add todos via the local API on port 9249.
+        </p>
+        <p style={{ margin: 0 }}>
+          <a href={repoUrl} onClick={openRepo}>
+            github.com/geirfreysson/captains-log
+          </a>
+        </p>
+      </section>
+    </main>
+  );
 }
 
 export default App;

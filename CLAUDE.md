@@ -6,6 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A macOS menu bar todo list app built with Tauri 2 + React + TypeScript. It runs as a system tray icon — clicking the tray icon toggles a popup window. There's a separate settings window accessible from the tray context menu.
 
+## Critical Rules
+
+- **NEVER delete or overwrite data files** (`todos.json`, `settings.json`, or any files in the app data directory). These contain user state. Treat them as sacrosanct.
+
+## Documentation
+
+- When adding or changing features, especially keyboard shortcuts or user-facing behaviors, update `README.md` in the same change.
+
 ## Commands
 
 - `npm run tauri dev` — run the full app (frontend + Rust backend) in development mode

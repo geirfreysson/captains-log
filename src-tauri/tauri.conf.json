@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Todo List",
+  "productName": "Captains log todo",
   "version": "0.1.0",
   "identifier": "com.geirfreysson.todolist",
   "build": {
@@ -13,7 +13,7 @@
     "macOSPrivateApi": true,
     "windows": [
       {
-        "title": "Todo List",
+        "title": "Captains log todo",
         "width": 420,
         "height": 560,
         "minWidth": 420,

@@ -1,6 +1,6 @@
-# tiny-todos
+# Captains log todo
 
-Tiny Todos is a macOS menu bar todo list app built with Tauri 2, React, TypeScript, and Rust.
+Captains log todo is a macOS menu bar todo list app built with Tauri 2, React, TypeScript, and Rust.
 
 [![Download for macOS](https://img.shields.io/badge/Download%20for%20macOS-.dmg-blue?style=for-the-badge&logo=apple)](https://github.com/geirfreysson/captains-log/releases/latest)
 
@@ -14,6 +14,17 @@ Tiny Todos is a macOS menu bar todo list app built with Tauri 2, React, TypeScri
 - Todo creation, completion, renaming, snoozing, deleting, and search
 - Optional due dates and age-based coloring for open tasks
 - Local JSON persistence in the app data directory
+
+## Keyboard Shortcuts
+
+- `Cmd+Shift+T` - toggle the main popup window
+- `Cmd+F` - toggle search
+- `Esc` - close search, or hide the window if search is not open
+- `ArrowUp` / `ArrowDown` - move the selection through the visible task list
+- `Enter` - edit the selected task
+- `Space` - toggle completion for the selected task
+- `Enter` in the task editor - save changes
+- `Esc` in the task editor - cancel editing
 
 ## Development
 
@@ -60,6 +71,33 @@ copy the values across:
 `APPLE_SIGNING_IDENTITY` is the only new value: find it with
 `security find-identity -p codesigning -v` on a machine that has the cert
 installed (e.g. `Developer ID Application: Your Name (ABCDE12345)`).
+
+## Local API
+
+The app runs a local HTTP server on `http://127.0.0.1:9249` so other apps on the same machine can create and list todos.
+
+### Create a todo
+
+```bash
+curl -X POST http://127.0.0.1:9249/todos \
+  -H "Content-Type: application/json" \
+  -d '{"label": "Review transcript", "description": "From meeting recording"}'
+```
+
+| Field         | Required | Description                  |
+| ------------- | -------- | ---------------------------- |
+| `label`       | yes      | The todo title               |
+| `description` | no       | Longer details or notes      |
+
+Returns `201` with the created todo as JSON.
+
+### List todos
+
+```bash
+curl http://127.0.0.1:9249/todos
+```
+
+Returns `200` with all todos as a JSON array.
 
 ## Notes
 
