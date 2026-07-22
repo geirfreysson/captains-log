@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::Arc, thread};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
@@ -11,8 +11,10 @@ use uuid::Uuid;
 
 const WINDOW_LABEL: &str = "main";
 const SETTINGS_WINDOW_LABEL: &str = "settings";
+const ABOUT_WINDOW_LABEL: &str = "about";
 const MENU_SETTINGS: &str = "settings";
 const MENU_SHOW_HIDE: &str = "show_hide";
+const MENU_ABOUT: &str = "about";
 const MENU_QUIT: &str = "quit";
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -318,6 +320,33 @@ fn show_settings_window(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
+fn show_about_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(ABOUT_WINDOW_LABEL) {
+        let _ = window.center();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+
+    let Ok(window) = WebviewWindowBuilder::new(
+        app,
+        ABOUT_WINDOW_LABEL,
+        WebviewUrl::App("index.html?view=about".into()),
+    )
+    .title("About Captain's Log")
+    .inner_size(420.0, 260.0)
+    .min_inner_size(420.0, 260.0)
+    .max_inner_size(420.0, 260.0)
+    .resizable(false)
+    .always_on_top(true)
+    .center()
+    .build() else {
+        return;
+    };
+
+    let _ = window.set_focus();
+}
+
 fn setup_menu_bar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -325,8 +354,10 @@ fn setup_menu_bar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let handle = app.handle().clone();
     let settings = MenuItem::with_id(app, MENU_SETTINGS, "Settings", true, None::<&str>)?;
     let show_hide = MenuItem::with_id(app, MENU_SHOW_HIDE, "Show/Hide", true, None::<&str>)?;
+    let about = MenuItem::with_id(app, MENU_ABOUT, "About", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings, &show_hide, &quit])?;
+    let menu = Menu::with_items(app, &[&settings, &show_hide, &separator, &about, &quit])?;
     let icon = app
         .default_window_icon()
         .expect("default app icon is missing")
@@ -335,7 +366,7 @@ fn setup_menu_bar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     TrayIconBuilder::with_id("todo-list")
         .icon(icon)
         .icon_as_template(true)
-        .tooltip("Todo List")
+        .tooltip("Captains log todo")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(move |_tray, event| {
@@ -352,6 +383,7 @@ fn setup_menu_bar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_SETTINGS => show_settings_window(app),
             MENU_SHOW_HIDE => toggle_popup(app, None),
+            MENU_ABOUT => show_about_window(app),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
@@ -601,11 +633,134 @@ end tell"#,
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+struct ApiCreateTodo {
+    label: String,
+    #[serde(default)]
+    description: Option<String>,
+}
+
+fn start_api_server(app: AppHandle) -> Option<Arc<tiny_http::Server>> {
+    let server = match tiny_http::Server::http("127.0.0.1:9249") {
+        Ok(server) => Arc::new(server),
+        Err(e) => {
+            eprintln!("Failed to start API server on port 9249: {e}");
+            eprintln!("If a previous instance is still running, try: lsof -ti:9249 | xargs kill -9");
+            return None;
+        }
+    };
+
+    let server_thread = Arc::clone(&server);
+    thread::spawn(move || {
+        for mut request in server_thread.incoming_requests() {
+            let response = handle_api_request(&app, &mut request);
+            let _ = request.respond(response);
+        }
+    });
+
+    Some(server)
+}
+
+fn handle_api_request(
+    app: &AppHandle,
+    request: &mut tiny_http::Request,
+) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    let method = request.method().to_string();
+    let url = request.url().to_string();
+
+    match (method.as_str(), url.as_str()) {
+        ("POST", "/todos") => {
+            let mut body = String::new();
+            if request.as_reader().read_to_string(&mut body).is_err() {
+                return api_json_response(400, r#"{"error":"Could not read request body"}"#);
+            }
+
+            let payload: ApiCreateTodo = match serde_json::from_str(&body) {
+                Ok(p) => p,
+                Err(e) => {
+                    return api_json_response(
+                        400,
+                        &format!(r#"{{"error":"Invalid JSON: {e}"}}"#),
+                    );
+                }
+            };
+
+            let label = payload.label.trim().to_string();
+            if label.is_empty() {
+                return api_json_response(400, r#"{"error":"label cannot be empty"}"#);
+            }
+
+            let mut store = match load_store(app) {
+                Ok(s) => s,
+                Err(e) => return api_json_response(500, &format!(r#"{{"error":"{e}"}}"#)),
+            };
+
+            let todo = Todo {
+                id: Uuid::new_v4().to_string(),
+                label,
+                description: payload.description.unwrap_or_default(),
+                due_at: None,
+                completed: false,
+                created_at: now_timestamp(),
+                snoozed_at: None,
+                completed_at: None,
+                has_note: false,
+                comments: Vec::new(),
+                events: Vec::new(),
+            };
+
+            let response_body = serde_json::to_string(&todo).unwrap();
+            store.todos.insert(0, todo);
+
+            if let Err(e) = save_store(app, &store) {
+                return api_json_response(500, &format!(r#"{{"error":"{e}"}}"#));
+            }
+
+            // Notify the UI to refresh
+            let _ = app.emit("popup-opened", ());
+
+            api_json_response(201, &response_body)
+        }
+        ("GET", "/todos") => {
+            let store = match load_store(app) {
+                Ok(s) => s,
+                Err(e) => return api_json_response(500, &format!(r#"{{"error":"{e}"}}"#)),
+            };
+
+            let body = serde_json::to_string(&store.todos).unwrap();
+            api_json_response(200, &body)
+        }
+        _ => api_json_response(404, r#"{"error":"Not found"}"#),
+    }
+}
+
+fn api_json_response(status_code: u16, body: &str) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    let data = body.as_bytes().to_vec();
+    let len = data.len();
+    tiny_http::Response::new(
+        tiny_http::StatusCode(status_code),
+        vec![
+            tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap(),
+        ],
+        std::io::Cursor::new(data),
+        Some(len),
+        None,
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut api_server: Option<Arc<tiny_http::Server>> = None;
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(setup_menu_bar)
+        .setup(|app| {
+            setup_menu_bar(app)?;
+            if let Some(server) = start_api_server(app.handle().clone()) {
+                app.manage(server);
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if window.label() == WINDOW_LABEL {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -627,6 +782,16 @@ pub fn run() {
             delete_todo,
             create_note_from_todo
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(move |app, event| {
+            if let tauri::RunEvent::Ready = event {
+                api_server = app.try_state::<Arc<tiny_http::Server>>().map(|s| s.inner().clone());
+            }
+            if let tauri::RunEvent::Exit = event {
+                if let Some(ref server) = api_server {
+                    server.unblock();
+                }
+            }
+        });
 }

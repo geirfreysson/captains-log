@@ -477,7 +477,7 @@ input:disabled {
   animation: row-slide-in 180ms ease both;
   display: grid;
   gap: 10px;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr);
   min-height: var(--todo-row-height);
   padding: 8px 8px 8px 14px;
   position: relative;
@@ -755,8 +755,11 @@ input:disabled {
   overflow: hidden;
   padding: 6px 8px;
   pointer-events: none;
+  position: absolute;
+  right: 8px;
   text-overflow: ellipsis;
-  transform: translateX(4px);
+  top: 50%;
+  transform: translate(4px, -50%);
   transition:
     opacity 140ms ease,
     transform 140ms ease;
@@ -767,7 +770,7 @@ input:disabled {
 .todo-row:focus-within .todo-hover-meta,
 .todo-row-selected .todo-hover-meta {
   opacity: 1;
-  transform: translateX(0);
+  transform: translate(0, -50%);
 }
 
 .todo-row-done .todo-label-button {
