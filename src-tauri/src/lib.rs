@@ -363,22 +363,46 @@ fn setup_menu_bar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
         .expect("default app icon is missing")
         .clone();
 
-    TrayIconBuilder::with_id("todo-list")
+    #[cfg_attr(target_os = "macos", allow(unused_mut))]
+    let mut tray_builder = TrayIconBuilder::with_id("todo-list")
         .icon(icon)
         .icon_as_template(true)
         .tooltip("Captains log todo")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(move |_tray, event| {
-            if let TrayIconEvent::Click {
+        .show_menu_on_left_click(false);
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        tray_builder = tray_builder.menu(&menu);
+    }
+
+    #[cfg(target_os = "macos")]
+    let menu_for_right_click = menu.clone();
+
+    let tray = tray_builder
+        .on_tray_icon_event(move |tray, event| match event {
+            TrayIconEvent::Click {
                 position,
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } = event
-            {
+            } => {
                 toggle_popup(&handle, Some(position));
             }
+            #[cfg(target_os = "macos")]
+            TrayIconEvent::Click {
+                button: MouseButton::Right,
+                button_state: MouseButtonState::Down,
+                ..
+            } => {
+                let tray = tray.clone();
+                let menu = menu_for_right_click.clone();
+                thread::spawn(move || {
+                    let _ = tray.set_menu(Some(menu));
+                    let _ = tray.with_inner_tray_icon(|inner| inner.show_menu());
+                    let _ = tray.set_menu(None::<Menu<tauri::Wry>>);
+                });
+            }
+            _ => {}
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_SETTINGS => show_settings_window(app),
@@ -388,6 +412,29 @@ fn setup_menu_bar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
             _ => {}
         })
         .build(app)?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let tray_for_layout = tray.clone();
+        thread::spawn(move || {
+            let _ = tray_for_layout.with_inner_tray_icon(|inner| {
+                if let Some(status_item) = inner.ns_status_item() {
+                    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                        if let Some(button) = status_item.button(mtm) {
+                            button.setAutoresizesSubviews(true);
+                            let bounds = button.bounds();
+                            let mask = objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable
+                                | objc2_app_kit::NSAutoresizingMaskOptions::ViewHeightSizable;
+                            for subview in button.subviews() {
+                                subview.setFrame(bounds);
+                                subview.setAutoresizingMask(mask);
+                            }
+                        }
+                    }
+                }
+            });
+        });
+    }
 
     #[cfg(target_os = "macos")]
     if let Some(webview) = app.get_webview_window(WINDOW_LABEL) {

@@ -385,9 +385,11 @@ dependencies = [
 
 [[package]]
 name = "captains-log-todo"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "chrono",
+ "objc2-app-kit",
+ "objc2-foundation",
  "objc2-web-kit",
  "serde",
  "serde_json",
